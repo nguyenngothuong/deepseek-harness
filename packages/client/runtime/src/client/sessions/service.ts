@@ -323,7 +323,14 @@ export class SessionRuntime implements ISessions {
           record.provideInfo = this.provideChannel.materializeInfo(record.binding)
         }
       },
-      resolveCurrent: () => this.maybeProvideInfo(this.list.getSnapshot().current),
+      // A masked gap (current blanked while the manager still holds the
+      // selection) keeps projecting the staged session — the frozen-view
+      // contract — instead of flipping every session-scoped slot and the
+      // composer to the no-session state and back on a transient list state.
+      resolveCurrent: () => this.maybeProvideInfo(
+        this.list.getSnapshot().current
+        ?? (this.manager.selectedSessionId !== undefined ? this.watched : undefined),
+      ),
     })
     this.currentProvideInfo = this.provideChannel.currentProvideInfo
     let registryRebuildQueued = false
@@ -715,19 +722,23 @@ export class SessionRuntime implements ISessions {
       }
     }
     const persisted = this.selection.getSnapshot().sessionId
-    // No current (cleared, or masked gap) wipes the persisted cell — a reload
-    // stays on empty; the in-memory selection still resurfaces a masked id.
-    if (current === undefined) {
+    if (current !== undefined) {
+      if (byId[current] !== undefined
+        && (persisted !== current
+          || this.selection.getSnapshot().subagentAddress?.childSessionId !== currentAddress?.childSessionId
+          || this.selection.getSnapshot().subagentAddress?.parentSessionId !== currentAddress?.parentSessionId
+          || this.selection.getSnapshot().subagentAddress?.mode !== currentAddress?.mode)) {
+        this.selection.set({
+          sessionId: current,
+          ...(currentAddress === undefined ? {} : { subagentAddress: currentAddress }),
+        })
+      }
+    } else if (this.manager.selectedSessionId === undefined) {
+      // A genuine clear wipes the persisted cell — a reload stays on empty. A
+      // masked gap keeps it: the selection survives a transient list state
+      // (reconnect re-pull) and resurfaces when its session returns, so a
+      // reload mid-gap rehydrates onto the same session.
       if (persisted !== undefined) this.selection.set({})
-    } else if (byId[current] !== undefined
-      && (persisted !== current
-        || this.selection.getSnapshot().subagentAddress?.childSessionId !== currentAddress?.childSessionId
-        || this.selection.getSnapshot().subagentAddress?.parentSessionId !== currentAddress?.parentSessionId
-        || this.selection.getSnapshot().subagentAddress?.mode !== currentAddress?.mode)) {
-      this.selection.set({
-        sessionId: current,
-        ...(currentAddress === undefined ? {} : { subagentAddress: currentAddress }),
-      })
     }
     this.list.set({ ids, byId, current, phase, subagentsByParent, jobsBySession, currentAddress })
     this.pruneScopes()

@@ -231,6 +231,27 @@ describe('current selection (migrated from ui-layout, arbitrated into the list s
     await feedList(second, [{ id: 's1' }])
     expect(second.svc.list.getSnapshot().current).toBe('s1')
   })
+
+  it('keeps the persisted selection across a masked gap and wipes it only on a genuine clear', async () => {
+    const storage = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => { storage.set(k, v) },
+      removeItem: (k: string) => { storage.delete(k) },
+      clear: () => { storage.clear() },
+    })
+    const b = bench()
+    await feedList(b, [{ id: 's1' }, { id: 's2' }])
+    b.svc.open(sid('s1'))
+    expect(storage.get('dsh.sessions.current')).toContain('s1')
+    // Masked gap: selection held, row transiently off the list — the cell survives.
+    await feedList(b, [{ id: 's2' }])
+    expect(b.svc.list.getSnapshot().current).toBeUndefined()
+    expect(storage.get('dsh.sessions.current')).toContain('s1')
+    // Genuine clear wipes the cell.
+    b.svc.clear()
+    expect(storage.get('dsh.sessions.current') ?? '').not.toContain('s1')
+  })
 })
 
 describe('cell (render-layer session kit)', () => {
@@ -267,6 +288,27 @@ describe('cell (render-layer session kit)', () => {
     expect(notified).toHaveBeenCalledTimes(2)
     b.svc.clear()
     await Promise.resolve() // clearSelection projects through the manager notifier
+    expect(b.svc.currentProvideInfo.getSnapshot().sessionId).toBeUndefined()
+  })
+
+  it('keeps projecting the staged session across a masked gap (frozen view, no no-session flip)', async () => {
+    const b = bench()
+    await feedList(b, [{ id: 's1' }, { id: 's2' }])
+    b.svc.open(sid('s1'))
+    const staged = b.svc.currentProvideInfo.getSnapshot()
+    expect(staged.sessionId).toBe('s1')
+    // Masked gap: the list masks current, but the staged bundle stays — the
+    // composer and session-scoped slots must not flip to the no-session state.
+    await feedList(b, [{ id: 's2' }])
+    expect(b.svc.list.getSnapshot().current).toBeUndefined()
+    expect(b.svc.currentProvideInfo.getSnapshot()).toBe(staged)
+    // Resurfacing keeps the same bundle: no churn, no re-materialization.
+    await feedList(b, [{ id: 's1' }, { id: 's2' }])
+    expect(b.svc.list.getSnapshot().current).toBe('s1')
+    expect(b.svc.currentProvideInfo.getSnapshot()).toBe(staged)
+    // A genuine clear moves to the no-session projection.
+    b.svc.clear()
+    await Promise.resolve()
     expect(b.svc.currentProvideInfo.getSnapshot().sessionId).toBeUndefined()
   })
 

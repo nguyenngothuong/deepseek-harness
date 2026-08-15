@@ -150,6 +150,16 @@ export class SessionManager {
 
   private selected: SessionId | undefined
 
+  /**
+   * The in-memory selection, which survives a masked list gap (only the
+   * snapshot's `current` masks); undefined only after clearSelection() or a
+   * genuine move. The runtime reads it to tell a transient gap — which must
+   * keep projecting and persisting the staged session — from a genuine clear.
+   */
+  get selectedSessionId(): SessionId | undefined {
+    return this.selected
+  }
+
   private listSnapshotCache: SessionListSnapshot
   /** Entry-identity cache (reference stability): list rebuilds reuse the previous entry
    *  object when every field matches — wire refreshes mint all-new summary objects, so identity
